@@ -53,6 +53,7 @@ jobs:
           sed -i 's/^  replicas: 2$/  replicas: 3/' manifests/deployment.yaml
           git add manifests/deployment.yaml
           git commit -m "Lab 14 GitOps: scale nginx to 3 replicas [skip ci]"
+          git pull --rebase origin main
           git push origin HEAD:main
           echo "GIT COMMIT PUSHED: desired replicas=3"
           kubectl -n argocd annotate application lab14-nginx argocd.argoproj.io/refresh=hard --overwrite
@@ -71,6 +72,7 @@ jobs:
           sed -i 's/^  replicas: 3$/  replicas: 2/' manifests/deployment.yaml
           git add manifests/deployment.yaml
           git commit -m "Lab 14 GitOps: rollback nginx to 2 replicas [skip ci]"
+          git pull --rebase origin main
           git push origin HEAD:main
           echo "GIT ROLLBACK PUSHED: desired replicas=2"
           kubectl -n argocd annotate application lab14-nginx argocd.argoproj.io/refresh=hard --overwrite
