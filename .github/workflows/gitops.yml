@@ -1,0 +1,98 @@
+name: Lab 14 - GitOps with Argo CD
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/gitops.yml'
+      - 'apps/**'
+      - 'manifests/**'
+      - 'scripts/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  gitops-demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Git repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Create temporary Kind Kubernetes cluster
+        uses: helm/kind-action@v1.12.0
+        with:
+          cluster_name: lab14-gitops
+
+      - name: Install Argo CD in Kubernetes
+        run: |
+          kubectl create namespace argocd
+          kubectl apply --server-side --force-conflicts -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/v3.2.0/manifests/install.yaml
+          kubectl -n argocd rollout status deployment/argocd-server --timeout=300s
+          kubectl -n argocd rollout status deployment/argocd-repo-server --timeout=300s
+          kubectl -n argocd rollout status statefulset/argocd-application-controller --timeout=300s
+          echo "ARGO CD INSTALL PASS"
+
+      - name: Create Argo CD application from Git
+        run: |
+          mkdir -p reports
+          kubectl apply -f apps/application.yaml
+          echo "ARGO APPLICATION CREATED: lab14-nginx; source=GitHub/main/manifests"
+          bash scripts/check_gitops.sh 2 INITIAL_SYNC
+          bash scripts/check_http.sh
+          kubectl -n argocd get applications
+
+      - name: Change replicas from two to three in Git
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          sed -i 's/^  replicas: 2$/  replicas: 3/' manifests/deployment.yaml
+          git add manifests/deployment.yaml
+          git commit -m "Lab 14 GitOps: scale nginx to 3 replicas [skip ci]"
+          git push origin HEAD:main
+          echo "GIT COMMIT PUSHED: desired replicas=3"
+          kubectl -n argocd annotate application lab14-nginx argocd.argoproj.io/refresh=hard --overwrite
+          bash scripts/check_gitops.sh 3 GITOPS_AUTOSYNC
+          bash scripts/check_http.sh
+
+      - name: Verify Argo CD self-healing
+        run: |
+          kubectl -n lab14 scale deployment lab14-nginx --replicas=1
+          echo "MANUAL DRIFT CREATED: replicas=1 while Git desires 3"
+          bash scripts/check_gitops.sh 3 SELF_HEAL
+
+      - name: Restore two replicas by another Git commit
+        shell: bash
+        run: |
+          sed -i 's/^  replicas: 3$/  replicas: 2/' manifests/deployment.yaml
+          git add manifests/deployment.yaml
+          git commit -m "Lab 14 GitOps: rollback nginx to 2 replicas [skip ci]"
+          git push origin HEAD:main
+          echo "GIT ROLLBACK PUSHED: desired replicas=2"
+          kubectl -n argocd annotate application lab14-nginx argocd.argoproj.io/refresh=hard --overwrite
+          bash scripts/check_gitops.sh 2 GITOPS_ROLLBACK
+          bash scripts/check_http.sh
+
+      - name: Save GitOps reports
+        if: always()
+        run: |
+          mkdir -p reports
+          kubectl -n argocd get applications -o wide > reports/argocd-applications.txt 2>&1 || true
+          kubectl -n argocd get application lab14-nginx -o yaml > reports/application-details.yaml 2>&1 || true
+          kubectl -n lab14 get deployment,pods,services -o wide > reports/kubernetes-resources.txt 2>&1 || true
+          kubectl -n argocd get pods > reports/argocd-pods.txt 2>&1 || true
+          git log --oneline -5 > reports/git-history.txt 2>&1 || true
+          if test -f /tmp/lab14-index.html; then cp /tmp/lab14-index.html reports/index.html; fi
+
+      - name: Upload GitOps report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab14-gitops-report
+          path: reports/
+          retention-days: 7
+          if-no-files-found: warn
