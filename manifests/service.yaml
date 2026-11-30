@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: lab14-nginx
+  namespace: lab14
+spec:
+  selector:
+    app: lab14-nginx
+  ports:
+    - port: 80
+      targetPort: 80
+  type: ClusterIP
