@@ -1,0 +1,28 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lab14-nginx
+  namespace: lab14
+  labels:
+    app: lab14-nginx
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: lab14-nginx
+  template:
+    metadata:
+      labels:
+        app: lab14-nginx
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.27-alpine
+          ports:
+            - containerPort: 80
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            periodSeconds: 3
+            initialDelaySeconds: 2
